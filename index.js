@@ -115,8 +115,20 @@ const messageClickHandler = (event) => {
         console.error(`could not parse json: ${e.message}`);
         return;
     }
-    toggleViewMessagePanel(true);
-    viewMessage.innerHTML = jsonFormatHighlight(data, JSONColorScheme);
+    const colorizedJSON = jsonFormatHighlight(data, JSONColorScheme);
+    if (event.altKey) {
+        toggleViewMessagePanel(false);
+        const msgWindow = window.open('', '_blank');
+        if (msgWindow) {
+            msgWindow.document.write(`<html><head><link rel="stylesheet" type="text/css" href="css/style.css"/></head><body class="viewMessageBody">${colorizedJSON}</body></html>`);
+            msgWindow.document.close();
+        } else {
+            alert('Please, allow pop-up windows for this site');
+        }
+    } else {
+        toggleViewMessagePanel(true);
+        viewMessage.innerHTML = colorizedJSON;
+    }
     messages.querySelectorAll('pre').forEach((el) => { el.style.backgroundColor = '#fff'; });
     msg.style.backgroundColor = '#eee';
 };
