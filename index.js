@@ -1,48 +1,9 @@
-let ws = null;
-
-let serverSchema = '';
-let serverHost = '';
-let serverPort = '';
-let serverPath = '';
-let serverParams = '';
-let filterMessage = '';
-let lastMsgsNum = '';
-let binaryType = '';
-let urlHistory = '';
-let favorites = '';
-let favApplyButton = '';
-let favDelButton = '';
-let favAddButton = '';
-let historyDelButton = '';
-let historyDelAllButton = '';
-let showMsgTsMilliseconds = '';
-let connectionStatus;
-let sendMessage;
-let oldSendMessageVal = '';
-let messages;
-let viewMessage;
-let viewMessageChk;
-let connectButton;
-let disconnectButton;
-let sendButton;
-let sendButtonHelp;
-let clearMsgButton;
-let parseURLButton = '';
-
 const MAX_LINES_COUNT = 1000;
 const STG_URL_HIST_KEY = 'ext_swc_url_history';
 const STG_URL_FAV_KEY = 'ext_swc_favorites';
-const STG_URL_SCHEMA_KEY = 'ext_swc_schema';
-const STG_URL_HOST_KEY = 'ext_swc_host';
-const STG_URL_PORT_KEY = 'ext_swc_port';
-const STG_URL_PATH_KEY = 'ext_swc_path';
-const STG_URL_PARAMS_KEY = 'ext_swc_params';
-const STG_BIN_TYPE_KEY = 'ext_swc_bintype';
 const STG_REQUEST_KEY = 'ext_swc_request';
 const STG_MSG_TS_MS_KEY = 'ext_swc_msg_ts_ms';
 const STG_MSGS_NUM_KEY = 'ext_swc_msgs_num';
-
-let lastMsgsNumCur = MAX_LINES_COUNT;
 
 const JSONColorScheme = {
     keyColor: 'black',
@@ -53,548 +14,296 @@ const JSONColorScheme = {
     nullColor: 'gray',
 };
 
-const isBinaryTypeArrayBuffer = function () {
-    return binaryType.val() === 'arraybuffer';
+const STATUS_COLORS = { CLOSED: '#000', 'OPENING ...': '#999900', OPENED: '#009900' };
+
+const byId = (id) => document.getElementById(id);
+
+const URL_FIELDS = {
+    schema: [byId('serverSchema'), 'ext_swc_schema'],
+    host: [byId('serverHost'), 'ext_swc_host'],
+    port: [byId('serverPort'), 'ext_swc_port'],
+    path: [byId('serverPath'), 'ext_swc_path'],
+    params: [byId('serverParams'), 'ext_swc_params'],
+    binaryType: [byId('binaryType'), 'ext_swc_bintype'],
 };
 
-const enableUrl = function () {
-    serverSchema.removeAttr('disabled');
-    serverHost.removeAttr('disabled');
-    serverPort.removeAttr('disabled');
-    serverPath.removeAttr('disabled');
-    serverParams.removeAttr('disabled');
-    binaryType.removeAttr('disabled');
-};
+const urlHistory = byId('urlHistory');
+const favorites = byId('favorites');
+const binaryType = byId('binaryType');
+const connectionStatus = byId('connectionStatus');
+const connectButton = byId('connectButton');
+const disconnectButton = byId('disconnectButton');
+const sendMessage = byId('sendMessage');
+const sendButton = byId('sendButton');
+const sendButtonHelp = byId('sendButtonHelp');
+const lastMsgsNum = byId('lastMsgsNum');
+const showMsgTsMilliseconds = byId('showMsgTsMilliseconds');
+const filterMessage = byId('filterMessage');
+const messages = byId('messages');
+const viewMessage = byId('viewMessage');
+const viewMessageChk = byId('viewMessageChk');
 
-const getUrl = function () {
-    let url = `${serverSchema.val()}://${serverHost.val()}`;
-    if (serverPort.val()) {
-        url += `:${serverPort.val()}`;
-    }
-    if (serverPath.val()) {
-        url += `/${serverPath.val()}`;
-    }
-    if (serverParams.val()) {
-        url += `?${serverParams.val()}`;
-    }
-    return url;
-};
+let ws = null;
+let lastMsgsNumCur = MAX_LINES_COUNT;
 
-const getNowDateStr = function () {
-    const now = new Date();
-    String(now.getDate()).padStart(2, '0');
-    let res = `${now.getFullYear()}\
--${String(now.getMonth() + 1).padStart(2, '0')}\
--${String(now.getDate()).padStart(2, '0')}\
- ${String(now.getHours()).padStart(2, '0')}\
-:${String(now.getMinutes()).padStart(2, '0')}\
-:${String(now.getSeconds()).padStart(2, '0')}`;
-    if (showMsgTsMilliseconds.is(':checked')) {
-        res += `.${String(now.getMilliseconds()).padStart(3, '0')}`;
-    }
-    return res;
-};
-
-const getDataFromStorage = function (isFavorites) {
-    const stgData = localStorage.getItem(isFavorites ? STG_URL_FAV_KEY : STG_URL_HIST_KEY);
-    let ret = {};
-    if (stgData !== null) {
-        try {
-            ret = JSON.parse(stgData);
-        } catch (e) {
-            console.error(`could not parse json from storage: ${e.message}`);
-        }
-    }
-    return ret;
-};
-
-const updateDataInStorage = function (isFavorites) {
-    const data = getDataFromStorage(isFavorites);
-    const url = getUrl();
-
-    data[url] = {
-        schema: serverSchema.val(),
-        host: serverHost.val(),
-        port: serverPort.val(),
-        path: serverPath.val(),
-        params: serverParams.val(),
-        binaryType: binaryType.val(),
-    };
-    localStorage.setItem(isFavorites ? STG_URL_FAV_KEY : STG_URL_HIST_KEY, JSON.stringify(data));
-};
-
-const disableUrl = function () {
-    serverSchema.attr('disabled', 'disabled');
-    serverHost.attr('disabled', 'disabled');
-    serverPort.attr('disabled', 'disabled');
-    serverPath.attr('disabled', 'disabled');
-    serverParams.attr('disabled', 'disabled');
-    binaryType.attr('disabled', 'disabled');
-};
-
-const enableConnectButton = function () {
-    connectButton.hide();
-    disconnectButton.show();
-};
-
-const disableConnectButton = function () {
-    connectButton.show();
-    disconnectButton.hide();
-};
-
-const wsIsAlive = function () {
-    return (typeof (ws) === 'object'
-        && ws !== null
-        && 'readyState' in ws
-        && ws.readyState === ws.OPEN
+const getUrl = () => {
+    const { schema, host, port, path, params } = Object.fromEntries(
+        Object.entries(URL_FIELDS).map(([name, [el]]) => [name, el.value]),
     );
+    return `${schema}://${host}${port ? `:${port}` : ''}${path ? `/${path}` : ''}${params ? `?${params}` : ''}`;
 };
 
-const updateSelect = function (isFavorites, isFirstStart) {
-    const hist = JSON.parse(localStorage.getItem(isFavorites ? STG_URL_FAV_KEY : STG_URL_HIST_KEY));
-    const selectElement = isFavorites ? favorites : urlHistory;
-    selectElement.find('option').remove().end();
-    for (const url in hist) {
-        selectElement.append($('<option></option>')
-            .attr('value', url)
-            .text(url));
+const getNowDateStr = () => {
+    const now = new Date();
+    const pad = (n, len = 2) => String(n).padStart(len, '0');
+    const ms = showMsgTsMilliseconds.checked ? `.${pad(now.getMilliseconds(), 3)}` : '';
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} `
+        + `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}${ms}`;
+};
+
+const load = (key) => {
+    try {
+        return JSON.parse(localStorage.getItem(key)) || {};
+    } catch (e) {
+        console.error(`could not parse json from storage: ${e.message}`);
+        return {};
     }
-    if (isFavorites && isFirstStart) {
-        selectElement.prop('selectedIndex', -1);
-    }
 };
 
-const onOpen = function () {
-    console.log(`OPENED: ${getUrl()}`);
-    connectionStatus.css('color', '#009900');
-    connectionStatus.text('OPENED');
-    sendButton.removeAttr('disabled');
-    sendButtonHelp.removeClass('disabledText');
-    lastMsgsNum.attr('disabled', 'disabled');
+const save = (key, data) => localStorage.setItem(key, JSON.stringify(data));
+
+const addUrlToStorage = (key) => {
+    const data = load(key);
+    data[getUrl()] = Object.fromEntries(
+        Object.entries(URL_FIELDS).map(([name, [el]]) => [name, el.value]),
+    );
+    save(key, data);
 };
 
-const onClose = function () {
-    ws = null;
+const updateSelect = (select, key) => {
+    select.replaceChildren(...Object.keys(load(key)).map((url) => new Option(url, url)));
 };
 
-const showViewMessagePanel = function () {
-    if (viewMessage.is(':visible')) {
-        return;
-    }
-    messages.css('width', 'calc(70vw - 54px)');
-    viewMessage.attr('class', 'viewMessage');
-    viewMessage.show();
-    viewMessageChk.prop('checked', true);
+const setState = (state) => {
+    const closed = state === 'CLOSED';
+    const opened = state === 'OPENED';
+    connectionStatus.textContent = state;
+    connectionStatus.style.color = STATUS_COLORS[state];
+    [...Object.values(URL_FIELDS).map(([el]) => el), lastMsgsNum]
+        .forEach((el) => { el.disabled = !closed; });
+    connectButton.classList.toggle('hidden', !closed);
+    disconnectButton.classList.toggle('hidden', closed);
+    sendButton.disabled = !opened;
+    sendButtonHelp.classList.toggle('disabledText', !opened);
 };
 
-const hideViewMessagePanel = function () {
-    if (viewMessage.is(':hidden')) {
-        return;
-    }
-    messages.css('width', 'calc(100vw - 54px)');
-    viewMessage.hide();
-    viewMessageChk.prop('checked', false);
+const toggleViewMessagePanel = (show) => {
+    messages.style.width = show ? 'calc(70vw - 54px)' : 'calc(100vw - 54px)';
+    viewMessage.classList.toggle('hidden', !show);
+    viewMessageChk.checked = show;
 };
 
-const messageClickHandler = function (event) {
+const messageClickHandler = (event) => {
     if (!event.ctrlKey && !event.metaKey) {
         return;
     }
-    viewMessage.text('');
-    let dataDecoded;
+    const msg = event.currentTarget;
+    let data;
     try {
-        dataDecoded = JSON.parse(
-            $(this).html().replace(/^\[[^\]]+?\]\s*/, ''),
-        );
+        data = JSON.parse(msg.rawData);
     } catch (e) {
         console.error(`could not parse json: ${e.message}`);
         return;
     }
-    const colorizedJSON = jsonFormatHighlight(dataDecoded, JSONColorScheme);
-    if (colorizedJSON === 'undefined') {
+    toggleViewMessagePanel(true);
+    viewMessage.innerHTML = jsonFormatHighlight(data, JSONColorScheme);
+    messages.querySelectorAll('pre').forEach((el) => { el.style.backgroundColor = '#fff'; });
+    msg.style.backgroundColor = '#eee';
+};
+
+const applyFilter = (msg) => {
+    msg.hidden = !msg.textContent.includes(filterMessage.value);
+};
+
+const addMessage = (data, type) => {
+    const msg = document.createElement('pre');
+    msg.textContent = `[${getNowDateStr()}] ${data}`;
+    msg.rawData = data;
+    msg.addEventListener('click', messageClickHandler);
+    if (type === 'SENT') {
+        msg.classList.add('sent');
+    }
+    applyFilter(msg);
+    messages.append(msg);
+    while (messages.childElementCount > lastMsgsNumCur) {
+        messages.firstElementChild.remove();
+    }
+    messages.scrollTop = messages.scrollHeight;
+};
+
+const onMessage = ({ data }) => {
+    if (!(data instanceof ArrayBuffer)) {
+        addMessage(data);
         return;
     }
-    showViewMessagePanel();
-    viewMessage.html(colorizedJSON);
-
-    messages.find('pre').each(function () {
-        $(this).css('background-color', '#fff');
-    });
-    $(this).css('background-color', '#eee');
+    const text = new TextDecoder().decode(data);
+    addMessage(binaryType.value === 'arraybuffer' ? text.slice(1) : text);
 };
 
-const addMessage = function (data, type) {
-    const msg = $('<pre>').text(`[${getNowDateStr()}] ${data}`);
-    msg.click(messageClickHandler);
-    const filterValue = filterMessage.val();
-
-    if (filterValue && data.indexOf(filterValue) === -1) {
-        msg.attr('hidden', true);
+const close = () => {
+    const socket = ws;
+    ws = null;
+    if (socket) {
+        socket.close();
     }
-
-    if (type === 'SENT') {
-        msg.addClass('sent');
-    }
-    messages.append(msg);
-
-    const msgBox = messages.get(0);
-    while (msgBox.childNodes.length > lastMsgsNumCur) {
-        msgBox.removeChild(msgBox.firstChild);
-    }
-    msgBox.scrollTop = msgBox.scrollHeight;
+    setState('CLOSED');
 };
 
-const onMessage = function (event) {
-    let { data } = event;
-    if (isBinaryTypeArrayBuffer()) {
-        const buffer = new Uint8Array(data);
-        data = new TextDecoder().decode(buffer).slice(1);
-    }
-    addMessage(data);
-};
-
-const close = function () {
-    if (wsIsAlive()) {
-        console.log('CLOSING ...');
-        ws.close();
-    }
-    connectionStatus.css('color', '#000');
-    connectionStatus.text('CLOSED');
-    console.log(`CLOSED: ${getUrl()}`);
-
-    enableUrl();
-    disableConnectButton();
-    sendButton.attr('disabled', 'disabled');
-    sendButtonHelp.addClass('disabledText');
-    lastMsgsNum.removeAttr('disabled');
-};
-
-const onError = function (event) {
-    if (event.data !== undefined) {
-        console.error(`ERROR: ${event.data}`);
-    }
+const open = () => {
     close();
-};
 
-const open = function () {
-    lastMsgsNumCur = Number(parseInt(lastMsgsNum.val(), 10));
-    if (Number.isNaN(lastMsgsNumCur)) {
-        lastMsgsNumCur = MAX_LINES_COUNT;
-    } else {
-        lastMsgsNum.val(lastMsgsNumCur);
+    const num = parseInt(lastMsgsNum.value, 10);
+    lastMsgsNumCur = num > 0 ? num : MAX_LINES_COUNT;
+    if (num > 0) {
+        lastMsgsNum.value = num;
     }
 
-    const url = getUrl();
-    ws = new WebSocket(url);
-    if (isBinaryTypeArrayBuffer()) {
-        ws.binaryType = 'arraybuffer';
+    let socket;
+    try {
+        socket = new WebSocket(getUrl());
+    } catch (e) {
+        alert(e.message);
+        return;
     }
-    ws.onopen = onOpen;
-    ws.onclose = onClose;
-    ws.onmessage = onMessage;
-    ws.onerror = onError;
+    ws = socket;
+    socket.binaryType = 'arraybuffer';
+    socket.onopen = () => { if (ws === socket) setState('OPENED'); };
+    socket.onmessage = (e) => { if (ws === socket) onMessage(e); };
+    socket.onclose = () => { if (ws === socket) close(); };
 
-    console.log(`OPENING ${url} ...`);
-    connectionStatus.css('color', '#999900');
-    connectionStatus.text('OPENING ...');
-    disableUrl();
-    enableConnectButton();
+    setState('OPENING ...');
 
-    localStorage.setItem(STG_URL_SCHEMA_KEY, serverSchema.val());
-    localStorage.setItem(STG_URL_HOST_KEY, serverHost.val());
-    localStorage.setItem(STG_URL_PORT_KEY, serverPort.val());
-    localStorage.setItem(STG_URL_PATH_KEY, serverPath.val());
-    localStorage.setItem(STG_URL_PARAMS_KEY, serverParams.val());
-    localStorage.setItem(STG_BIN_TYPE_KEY, binaryType.val());
-    localStorage.setItem(STG_MSGS_NUM_KEY, lastMsgsNum.val());
-
-    updateDataInStorage();
-    updateSelect();
+    Object.values(URL_FIELDS).forEach(([el, key]) => localStorage.setItem(key, el.value));
+    localStorage.setItem(STG_MSGS_NUM_KEY, lastMsgsNum.value);
+    addUrlToStorage(STG_URL_HIST_KEY);
+    updateSelect(urlHistory, STG_URL_HIST_KEY);
 };
 
-const clearLog = function () {
-    messages.html('');
-    viewMessage.html('');
-    hideViewMessagePanel();
-};
-
-const onFilter = function (event) {
-    messages.find('pre').each(function () {
-        const element = $(this);
-
-        if (element.html().indexOf(event.target.value) === -1) {
-            element.attr('hidden', true);
-        } else {
-            element.removeAttr('hidden');
+const applyFromSelect = (select, key) => {
+    const data = load(key)[select.value];
+    if (!data) {
+        console.warn('could not retrieve saved url');
+        return;
+    }
+    Object.entries(URL_FIELDS).forEach(([name, [el]]) => {
+        if (data[name] !== undefined) {
+            el.value = data[name];
         }
     });
-};
-
-const urlKeyDown = function (e) {
-    if (e.which === 13) {
-        connectButton.click();
-        return false;
-    }
-    return true;
-};
-
-const applyUrlData = function (data) {
-    if (data.schema !== undefined) {
-        serverSchema.val(data.schema);
-    }
-    if (data.host !== undefined) {
-        serverHost.val(data.host);
-    }
-    if (data.port !== undefined) {
-        serverPort.val(data.port);
-    }
-    if (data.path !== undefined) {
-        serverPath.val(data.path);
-    }
-    if (data.params !== undefined) {
-        serverParams.val(data.params);
-    }
-    if (data.binaryType !== undefined) {
-        binaryType.val(data.binaryType);
-    }
-};
-
-const applyCurrentFavorite = function () {
-    const url = favorites.val();
-    const data = getDataFromStorage(true);
-    if (!(url in data)) {
-        console.warn('could not retrieve favorites item');
-        return;
-    }
-    applyUrlData(data[url]);
     close();
 };
 
-const viewMessageToggle = function () {
-    if ($(this).is(':checked')) {
-        showViewMessagePanel();
-    } else {
-        hideViewMessagePanel();
-    }
+const deleteFromSelect = (select, key) => {
+    const data = load(key);
+    delete data[select.value];
+    save(key, data);
+    updateSelect(select, key);
 };
 
-const urlHistoryOnChange = function () {
-    const url = urlHistory.val();
-    const urlHist = getDataFromStorage();
-    if (!(url in urlHist)) {
-        console.warn('could not retrieve history item');
-        return;
-    }
-    applyUrlData(urlHist[url]);
-    close();
-};
-
-const historyDelButtonOnClick = function () {
-    const url = urlHistory.val();
-    const urlHist = getDataFromStorage();
-    if (url in urlHist) {
-        delete urlHist[url];
-    }
-    localStorage.setItem(STG_URL_HIST_KEY, JSON.stringify(urlHist));
-    updateSelect();
-};
-
-const historyDelAllButtonOnClick = function () {
-    if (!window.confirm('Are you sure you want to clear URL history?')) {
-        return;
-    }
-    localStorage.setItem(STG_URL_HIST_KEY, '{}');
-    updateSelect();
-};
-
-const favDelButtonOnClick = function () {
-    const url = favorites.val();
-    const fav = getDataFromStorage(true);
-    if (url in fav) {
-        delete fav[url];
-    }
-    localStorage.setItem(STG_URL_FAV_KEY, JSON.stringify(fav));
-    updateSelect(true);
-};
-
-const favAddButtonOnClick = function () {
-    updateDataInStorage(true);
-    updateSelect(true);
-};
-
-const parseURLButtonOnClick = function () {
-    const urlRaw = window.prompt('enter ws connection URL');
-    if (!urlRaw) {
+const parseURL = () => {
+    const raw = window.prompt('enter ws connection URL');
+    if (!raw) {
         return;
     }
     let url;
     try {
-        url = new URL(urlRaw);
+        url = new URL(raw);
     } catch (e) {
         alert(`could not parse URL: ${e.message}`);
         return;
     }
-    serverSchema.val(url.protocol.replace(':', ''));
-    let host = url.host.trim();
-    if (url.port) {
-        host = host.replace(new RegExp(`:${url.port}$`), '');
-    }
-    serverHost.val(host);
-    serverPort.val(url.port);
-    let path = url.pathname.trim();
-    if (path.indexOf('/') === 0) {
-        path = path.replace(/^\/+/, '');
-    }
-    serverPath.val(path);
-    let params = url.search.trim();
-    if (params.indexOf('?') === 0) {
-        params = params.replace(/^\?+/, '');
-    }
-    serverParams.val(params);
+    const values = {
+        schema: url.protocol.replace(':', ''),
+        host: url.hostname,
+        port: url.port,
+        path: url.pathname.replace(/^\/+/, ''),
+        params: url.search.replace(/^\?+/, ''),
+    };
+    Object.entries(values).forEach(([name, value]) => { URL_FIELDS[name][0].value = value; });
 };
 
-const connectButtonOnClick = function () {
-    if (wsIsAlive()) {
-        close();
+const send = () => {
+    if (ws?.readyState !== WebSocket.OPEN) {
+        return;
     }
-    open();
-};
-
-const sendButtonOnClick = function () {
-    const msg = sendMessage.val();
+    const msg = sendMessage.value;
     addMessage(msg, 'SENT');
     ws.send(msg);
     localStorage.setItem(STG_REQUEST_KEY, msg);
 };
 
-const sendMessageOnKeydown = function (e) {
-    if (wsIsAlive()
-        && e.which === 13 && e.ctrlKey
-    ) {
-        sendButton.click();
-    }
+const on = (id, event, handler) => byId(id).addEventListener(event, handler);
+
+const restore = () => {
+    const fields = [
+        ...Object.values(URL_FIELDS),
+        [sendMessage, STG_REQUEST_KEY],
+        [lastMsgsNum, STG_MSGS_NUM_KEY],
+    ];
+    fields.forEach(([el, key]) => {
+        const value = localStorage.getItem(key);
+        if (value !== null) {
+            el.value = value;
+        }
+    });
+    showMsgTsMilliseconds.checked = localStorage.getItem(STG_MSG_TS_MS_KEY) === 'true';
 };
 
-const sendMessageOnChange = function () {
-    const msg = sendMessage.val();
-    if (msg === oldSendMessageVal) {
-        return;
-    }
-    oldSendMessageVal = msg;
-    localStorage.setItem(STG_REQUEST_KEY, msg);
-};
+updateSelect(urlHistory, STG_URL_HIST_KEY);
+updateSelect(favorites, STG_URL_FAV_KEY);
+favorites.selectedIndex = -1;
+restore();
 
-const showMsgTsMillisecondsOnChange = function () {
-    localStorage.setItem(
-        STG_MSG_TS_MS_KEY,
-        showMsgTsMilliseconds.is(':checked'),
-    );
-};
-
-const init = function () {
-    serverSchema = $('#serverSchema');
-    serverHost = $('#serverHost');
-    serverPort = $('#serverPort');
-    serverPath = $('#serverPath');
-    serverParams = $('#serverParams');
-    binaryType = $('#binaryType');
-    filterMessage = $('#filterMessage');
-    lastMsgsNum = $('#lastMsgsNum');
-    urlHistory = $('#urlHistory');
-    favorites = $('#favorites');
-
-    connectionStatus = $('#connectionStatus');
-    sendMessage = $('#sendMessage');
-
-    historyDelButton = $('#historyDelButton');
-    historyDelAllButton = $('#historyDelAllButton');
-    favApplyButton = $('#favApplyButton');
-    favDelButton = $('#favDelButton');
-    favAddButton = $('#favAddButton');
-    connectButton = $('#connectButton');
-    disconnectButton = $('#disconnectButton');
-    sendButton = $('#sendButton');
-    sendButtonHelp = $('#sendButtonHelp');
-    clearMsgButton = $('#clearMessage');
-    showMsgTsMilliseconds = $('#showMsgTsMilliseconds');
-    viewMessageChk = $('#viewMessageChk');
-    parseURLButton = $('#parseURLButton');
-
-    messages = $('#messages');
-    viewMessage = $('#viewMessage');
-
-    updateSelect();
-    updateSelect(true, true);
-
-    const stgUrlSchema = localStorage.getItem(STG_URL_SCHEMA_KEY);
-    if (stgUrlSchema !== null) {
-        serverSchema.val(stgUrlSchema);
-    }
-    const stgUrlHost = localStorage.getItem(STG_URL_HOST_KEY);
-    if (stgUrlHost !== null) {
-        serverHost.val(stgUrlHost);
-    }
-    const stgUrlPort = localStorage.getItem(STG_URL_PORT_KEY);
-    if (stgUrlPort !== null) {
-        serverPort.val(stgUrlPort);
-    }
-    const stgUrlPath = localStorage.getItem(STG_URL_PATH_KEY);
-    if (stgUrlPath !== null) {
-        serverPath.val(stgUrlPath);
-    }
-    const stgUrlParams = localStorage.getItem(STG_URL_PARAMS_KEY);
-    if (stgUrlParams !== null) {
-        serverParams.val(stgUrlParams);
-    }
-    const stgBinType = localStorage.getItem(STG_BIN_TYPE_KEY);
-    if (stgBinType !== null) {
-        binaryType.val(stgBinType);
-    }
-    const stgRequest = localStorage.getItem(STG_REQUEST_KEY);
-    if (stgRequest !== null) {
-        sendMessage.val(stgRequest);
-    }
-    const stgMsgTsMs = localStorage.getItem(STG_MSG_TS_MS_KEY);
-    if (stgMsgTsMs !== null && stgMsgTsMs === 'true') {
-        showMsgTsMilliseconds.prop('checked', true);
-    }
-    const stgMsgsNum = localStorage.getItem(STG_MSGS_NUM_KEY);
-    if (stgMsgsNum !== null) {
-        lastMsgsNum.val(stgMsgsNum);
-    }
-
-    urlHistory.change(urlHistoryOnChange);
-    favorites.change(applyCurrentFavorite);
-
-    serverSchema.keydown(urlKeyDown);
-    serverHost.keydown(urlKeyDown);
-    serverPort.keydown(urlKeyDown);
-    serverPath.keydown(urlKeyDown);
-    serverParams.keydown(urlKeyDown);
-
-    historyDelButton.click(historyDelButtonOnClick);
-    historyDelAllButton.click(historyDelAllButtonOnClick);
-
-    favDelButton.click(favDelButtonOnClick);
-    favApplyButton.click(applyCurrentFavorite);
-    favAddButton.click(favAddButtonOnClick);
-
-    parseURLButton.click(parseURLButtonOnClick);
-
-    connectButton.click(connectButtonOnClick);
-    disconnectButton.click(close);
-
-    sendButton.click(sendButtonOnClick);
-    sendMessage
-        .keydown(sendMessageOnKeydown)
-        .on('change', sendMessageOnChange);
-
-    clearMsgButton.click(clearLog);
-    filterMessage.on('input', onFilter);
-    showMsgTsMilliseconds.change(showMsgTsMillisecondsOnChange);
-    viewMessageChk.change(viewMessageToggle);
-};
-
-$(() => {
-    init();
+on('urlHistory', 'change', () => applyFromSelect(urlHistory, STG_URL_HIST_KEY));
+on('favorites', 'change', () => applyFromSelect(favorites, STG_URL_FAV_KEY));
+on('favApplyButton', 'click', () => applyFromSelect(favorites, STG_URL_FAV_KEY));
+on('favDelButton', 'click', () => deleteFromSelect(favorites, STG_URL_FAV_KEY));
+on('favAddButton', 'click', () => {
+    addUrlToStorage(STG_URL_FAV_KEY);
+    updateSelect(favorites, STG_URL_FAV_KEY);
 });
+on('historyDelButton', 'click', () => deleteFromSelect(urlHistory, STG_URL_HIST_KEY));
+on('historyDelAllButton', 'click', () => {
+    if (confirm('Are you sure you want to clear URL history?')) {
+        save(STG_URL_HIST_KEY, {});
+        updateSelect(urlHistory, STG_URL_HIST_KEY);
+    }
+});
+['serverSchema', 'serverHost', 'serverPort', 'serverPath', 'serverParams'].forEach((id) => {
+    on(id, 'keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            connectButton.click();
+        }
+    });
+});
+on('parseURLButton', 'click', parseURL);
+on('connectButton', 'click', open);
+on('disconnectButton', 'click', close);
+on('sendButton', 'click', send);
+on('sendMessage', 'keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        send();
+    }
+});
+on('sendMessage', 'change', () => localStorage.setItem(STG_REQUEST_KEY, sendMessage.value));
+on('clearMessage', 'click', () => {
+    messages.replaceChildren();
+    viewMessage.replaceChildren();
+    toggleViewMessagePanel(false);
+});
+on('filterMessage', 'input', () => messages.querySelectorAll('pre').forEach(applyFilter));
+on('showMsgTsMilliseconds', 'change', () => {
+    localStorage.setItem(STG_MSG_TS_MS_KEY, showMsgTsMilliseconds.checked);
+});
+on('viewMessageChk', 'change', () => toggleViewMessagePanel(viewMessageChk.checked));
