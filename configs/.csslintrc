@@ -1,7 +1,0 @@
-{
-    "ignore": [
-        "ids",
-        "box-model",
-        "important"
-    ]
-}

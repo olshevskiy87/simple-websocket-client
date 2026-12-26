@@ -427,7 +427,7 @@ const parseURLButtonOnClick = function () {
     if (!urlRaw) {
         return;
     }
-    let url = null;
+    let url;
     try {
         url = new URL(urlRaw);
     } catch (e) {
