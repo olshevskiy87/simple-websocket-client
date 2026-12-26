@@ -400,7 +400,7 @@ const historyDelButtonOnClick = function () {
 };
 
 const historyDelAllButtonOnClick = function () {
-    if (!confirm('Are you sure you want to clear URL history?')) {
+    if (!window.confirm('Are you sure you want to clear URL history?')) {
         return;
     }
     localStorage.setItem(STG_URL_HIST_KEY, '{}');
